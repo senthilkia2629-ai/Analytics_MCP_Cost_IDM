@@ -1,0 +1,10 @@
+[project]
+name = "mcp-costidm"
+version = "0.1.0"
+description = "MCP server exposing Cost IDM - Integrated data model"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp[cli]>=2.0.0",
+    "pydantic>=2.6",
+    "PyYAML>=6.0",
+]

@@ -1,0 +1,259 @@
+# ---------------------------------------------------------------------------
+# Semantic model for the demo shop database.
+#
+# This file IS the semantic layer + ontology. Copy it, edit it for your data
+# product, and never let the LLM see your tables directly.
+#
+# Rules of thumb used here:
+#   * one entity per thing a business user talks about, at a stated grain
+#   * every metric has one definition, written once, filters included
+#   * every join states its cardinality (this is what stops double counting)
+#   * caveats are instructions to the model, written as bluntly as possible
+# ---------------------------------------------------------------------------
+version: 1
+
+database:
+  path: db/demo_shop.db          # relative to the repo root; SEMANTIC_DB overrides
+  default_limit: 200
+  max_limit: 1000
+  max_seconds: 10
+
+entities:
+
+  # ---------------------------------------------------------------- customer
+  customer:
+    table: customers
+    primary_key: customer_id
+    grain: one row per customer
+    description: A person or company that buys from us. Signup date is the only event date here.
+    synonyms: [buyer, client, account, user]
+    time_dimension:
+      column: signup_date
+      type: date
+      description: Date the customer account was created.
+    attributes:
+      customer_id:
+        type: id
+        description: Surrogate key.
+      customer_name:
+        type: string
+        description: Display name. Not unique.
+        pii: true
+      city_code:
+        type: category
+        description: City where the customer is registered, stored as a 3-letter code.
+        synonyms: [city, location, region, geography]
+        values:
+          BLR: Bengaluru
+          MUM: Mumbai
+          DEL: Delhi
+          CHN: Chennai
+      segment:
+        type: category
+        description: Commercial segment the account is sold to.
+        synonyms: [tier, plan, customer type]
+        values:
+          SMB: Small and mid-size business
+          Mid-Market: Mid-market accounts
+          Enterprise: Large enterprise accounts
+      signup_date:
+        type: date
+        description: Account creation date.
+        synonyms: [joined, onboarding date]
+    metrics:
+      customer_count:
+        agg: count_distinct
+        column: customer_id
+        description: Number of distinct customers.
+        synonyms: [customers, how many customers, user base]
+    caveats:
+      - "customer_name is free text and not unique; count customers with customer_count."
+      - "There is no 'active customer' flag in this data. If asked, say the definition does not exist."
+
+  # ----------------------------------------------------------------- product
+  product:
+    table: products
+    primary_key: product_id
+    grain: one row per sellable product (SKU)
+    description: Catalogue of products we sell.
+    synonyms: [sku, item, article]
+    attributes:
+      product_id:
+        type: id
+        description: SKU code such as SKU-1.
+        synonyms: [sku]
+      product_name:
+        type: string
+        description: Product display name.
+      category:
+        type: category
+        description: Merchandising category.
+        synonyms: [product category, vertical]
+        values:
+          Audio: Headphones, earbuds, speakers
+          Wearables: Watches and fitness bands
+          Home: Home appliances and lighting
+      list_price:
+        type: number
+        unit: currency
+        description: Current list price in INR. Not a realised price.
+
+  # ------------------------------------------------------------------- order
+  order:
+    table: orders
+    primary_key: order_id
+    grain: one row per order (not per line item)
+    description: A placed order. Carries the money total and the lifecycle status.
+    synonyms: [purchase, transaction, sale, booking]
+    time_dimension:
+      column: ordered_at
+      type: timestamp
+      description: When the order was placed (IST).
+    attributes:
+      order_id:
+        type: id
+        description: Order key.
+      customer_id:
+        type: id
+        description: Customer who placed the order.
+      ordered_at:
+        type: timestamp
+        description: Order timestamp.
+        synonyms: [order date, when, purchase date]
+      status:
+        type: category
+        description: Lifecycle status. Only 'completed' orders are recognised revenue.
+        synonyms: [order status, state]
+        values:
+          completed: Delivered and not returned; counts as revenue
+          cancelled: Cancelled before delivery; never revenue
+          returned: Delivered then returned; excluded from revenue
+      channel:
+        type: category
+        description: Where the order was placed.
+        synonyms: [source, medium, platform]
+        values:
+          web: Website
+          app: Mobile app
+          store: Physical store
+      order_total:
+        type: number
+        unit: currency
+        description: Gross value of the order after line discounts, before cancellations are excluded.
+    metrics:
+      revenue:
+        agg: sum
+        column: order_total
+        description: Recognised revenue in INR = sum of order totals where status = 'completed'.
+        synonyms: [sales, gmv, turnover, top line, income]
+        filters:
+          - "{alias}.status = 'completed'"
+        unit: currency
+      order_count:
+        agg: count
+        column: "*"
+        description: Number of completed orders.
+        synonyms: [orders, number of orders, volume]
+        filters:
+          - "{alias}.status = 'completed'"
+      cancelled_orders:
+        agg: count
+        column: "*"
+        description: Number of orders with status = 'cancelled'.
+        filters:
+          - "{alias}.status = 'cancelled'"
+      avg_order_value:
+        agg: ratio
+        numerator: revenue
+        denominator: order_count
+        description: Recognised revenue divided by completed orders (AOV), in INR.
+        synonyms: [aov, basket size, average order value]
+        unit: currency
+    caveats:
+      - "revenue and order_count already exclude cancelled and returned orders. Do not add a status filter on top."
+      - "Never sum order_total yourself; use the revenue metric."
+      - "One order can have many order items. Revenue by product category must be asked at the order_item grain, not here."
+
+  # -------------------------------------------------------------- order_item
+  order_item:
+    table: order_items
+    primary_key: order_item_id
+    grain: one row per product line on an order
+    description: A single product line inside an order. Use this grain for anything by product or category.
+    synonyms: [line item, basket line, order line]
+    attributes:
+      order_item_id:
+        type: id
+        description: Line key.
+      order_id:
+        type: id
+        description: Parent order.
+      product_id:
+        type: id
+        description: Product on the line.
+      quantity:
+        type: number
+        description: Units bought on this line.
+        synonyms: [units, qty, pieces]
+      unit_price:
+        type: number
+        unit: currency
+        description: Price charged per unit at the time of sale.
+      discount:
+        type: number
+        description: Fractional discount applied to the line (0.1 = 10%).
+        synonyms: [discount rate, markdown]
+    metrics:
+      units_sold:
+        agg: sum
+        column: quantity
+        description: Total units sold across all lines, including orders later cancelled.
+        synonyms: [units, quantity sold, volume]
+      line_revenue:
+        agg: expression
+        expression: "{alias}.quantity * {alias}.unit_price * (1 - {alias}.discount)"
+        description: Gross line value after discount, in INR. Includes cancelled orders; use order.revenue for recognised revenue.
+        synonyms: [gross merchandise value, line value]
+        unit: currency
+      avg_line_value:
+        agg: ratio
+        numerator: line_revenue
+        denominator: line_count
+        description: Average gross value of an order line, in INR.
+      line_count:
+        agg: count
+        column: "*"
+        description: Number of order lines.
+    caveats:
+      - "line_revenue includes cancelled and returned orders. For revenue questions use entity=order."
+      - "Discount is stored as a fraction, not a percentage."
+
+relationships:
+  - name: order_to_customer
+    from: order
+    from_column: customer_id
+    to: customer
+    to_column: customer_id
+    cardinality: many_to_one
+    description: Each order belongs to exactly one customer.
+  - name: item_to_order
+    from: order_item
+    from_column: order_id
+    to: order
+    to_column: order_id
+    cardinality: many_to_one
+    description: Each line belongs to exactly one order.
+  - name: item_to_product
+    from: order_item
+    from_column: product_id
+    to: product
+    to_column: product_id
+    cardinality: many_to_one
+    description: Each line refers to exactly one product.
+
+glossary:
+  revenue: "Recognised revenue in INR: order_total summed over orders with status = 'completed'. Cancelled and returned orders are excluded by definition."
+  AOV: "Average order value = recognised revenue / completed orders."
+  active customer: "NOT DEFINED in this data product. There is no activity flag or recency window. Say so instead of inventing one."
+  segment: "Commercial tier: SMB, Mid-Market or Enterprise. This is a customer attribute, not a product attribute."
+  channel: "Where the order was placed: web, app or store."
