@@ -1,3 +1,4 @@
+import argparse
 import logging
 from mcp.server import MCPServer
 
@@ -22,7 +23,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 mcp = MCPServer(
-    name="mcp-costidm",
+    name="costidm5",
     instructions=(
         "You answer questions about Cost IDM - Integrated Data Model and the SQLite data product "
         "through a governed semantic layer.\n"
@@ -61,4 +62,18 @@ mcp.prompt(
 )(answer_question)
 
 if __name__ == "__main__":
-    mcp.run(transport="stdio")
+    parser = argparse.ArgumentParser(description="Run the mcp-costidm MCP server.")
+    parser.add_argument(
+        "--transport",
+        choices=["streamable-http", "stdio"],
+        default="streamable-http",
+        help="MCP transport to use (default: streamable-http)",
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="HTTP host (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8000, help="HTTP port (default: 8000)")
+    args = parser.parse_args()
+
+    if args.transport == "streamable-http":
+        mcp.run(transport="streamable-http", host=args.host, port=args.port)
+    else:
+        mcp.run(transport="stdio")

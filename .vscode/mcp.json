@@ -1,14 +1,3 @@
 {
-  "servers": {
-    "mcp-costidm": {
-      "type": "stdio",
-      "command": "C:\\Users\\bubble\\.local\\bin\\uv.exe",
-      "args": [
-        "--directory",
-        "C:\\Users\\bubble\\Documents\\1Projects\\mcpCostIDM",
-        "run",
-        "server.py"
-      ]
-    }
-  }
+	"servers": {}
 }
